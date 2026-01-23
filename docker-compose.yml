@@ -14,6 +14,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./data/generated_data.sql:/docker-entrypoint-initdb.d/generated_data.sql:ro
+    
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bcf -d bcf_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      
   pgweb:
     image: sosedoff/pgweb:latest
     restart: unless-stopped
@@ -23,6 +30,18 @@ services:
       - PGWEB_DATABASE_URL=postgres://bcf:bcf2026@postgres:5432/bcf_db?sslmode=disable
     depends_on:
       - postgres
+  
+  backend:
+    build: ./backend
+    container_name: backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./backend/.env.example
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:
