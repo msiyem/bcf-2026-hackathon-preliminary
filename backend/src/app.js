@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
-import testRoute from "./routes/test.route.js";
 import healthRoute from "./routes/health.routes.js"
+import queryRoutes from "./routes/query.routes.js"
 
 const app = express();
 
@@ -11,9 +11,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 
-
-app.use("/api", testRoute);
 app.use("/api",healthRoute);
+app.use("/api", queryRoutes);
 
 
 
