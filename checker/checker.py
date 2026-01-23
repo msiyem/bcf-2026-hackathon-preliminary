@@ -4,7 +4,7 @@ import sys
 from decimal import Decimal
 import argparse
 
-BASE_URL = "http://localhost:8000"
+BASE_URL = "http://localhost:8080"
 
 def normalize(value):
     if isinstance(value, float):
@@ -37,7 +37,7 @@ def run_tests():
                 "question": t["question"],
                 "llm": "gemini-2.5-flash"
             },
-            timeout=30
+            timeout=300
         )
 
         if r.status_code != 200:
