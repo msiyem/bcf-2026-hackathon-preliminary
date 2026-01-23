@@ -18,5 +18,5 @@ class Config:
     PORT = int(os.getenv('PORT', 8080))
     
     # External APIs
-    CURRENCY_API_BASE = "https://api.frankfurter.dev"
+    CURRENCY_API_BASE = "https://api.frankfurter.app"
     LOCATION_API_BASE = "https://nominatim.openstreetmap.org"

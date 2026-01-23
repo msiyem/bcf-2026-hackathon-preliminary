@@ -19,13 +19,13 @@ class LLMService:
     def classify_question(self, question):
         question_lower = question.lower()
         
-        currency_keywords = ['convert', 'conversion', 'rate', 'usd', 'eur', 'gbp', 'pound', 'euro', 'dollar', 'currency']
+        currency_keywords = ['convert', 'conversion', 'rate', 'exchange', 'eur', 'gbp', 'jpy', 'pound', 'euro', 'yen', 'usd', 'dollar']
         location_keywords = ['latitude', 'longitude', 'location', 'coordinates', 'lat', 'lon']
         
         has_currency = any(keyword in question_lower for keyword in currency_keywords)
         has_location = any(keyword in question_lower for keyword in location_keywords)
         
-        db_keywords = ['customer', 'employee', 'invoice', 'order', 'payroll', 'department', 'product', 'paid', 'revenue']
+        db_keywords = ['customer', 'employee', 'invoice', 'order', 'payroll', 'department', 'product', 'paid', 'revenue', 'salary', 'outstanding', 'balance']
         has_db = any(keyword in question_lower for keyword in db_keywords)
         
         if (has_currency or has_location) and has_db:
@@ -97,20 +97,42 @@ SQL Query:"""
                 raise Exception(f"Failed to generate SQL: {error_str}")
     
     def extract_external_api_params(self, question):
-        
         question_lower = question.lower()
         result = {
             'type': None,
             'params': {}
         }
         
-        # currency converter
-        if 'conversion rate' in question_lower or 'convert' in question_lower:
-            
+        date_pattern = r'(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},\s+\d{4}'
+        date_match = re.search(date_pattern, question_lower)
+        date_value = None
+        if date_match:
+            from datetime import datetime
+            date_str = date_match.group()
+            try:
+                dt = datetime.strptime(date_str, '%B %d, %Y')
+                date_value = dt.strftime('%Y-%m-%d')
+            except:
+                pass
+        
+        if 'latitude' in question_lower or 'longitude' in question_lower:
+            place_pattern = r'(?:of|for)\s+([A-Z][a-zA-Z\s,]+?)(?:\s+according|\?|$)'
+            match = re.search(place_pattern, question)
+            if match:
+                place_name = match.group(1).strip().rstrip(',')
+                result['type'] = 'location'
+                result['params'] = {
+                    'place_name': place_name,
+                    'return_lat_only': 'latitude' in question_lower and 'longitude' not in question_lower,
+                    'return_lon_only': 'longitude' in question_lower and 'latitude' not in question_lower
+                }
+                return result
+        
+        if 'convert' in question_lower or 'conversion' in question_lower or 'exchange rate' in question_lower:
             currency_mapping = {
                 'us dollar': 'USD', 'dollar': 'USD', 'usd': 'USD',
-                'euro': 'EUR', 'eur': 'EUR',
-                'pound': 'GBP', 'gbp': 'GBP', 'british pound': 'GBP',
+                'euro': 'EUR', 'eur': 'EUR', 'euros': 'EUR',
+                'pound': 'GBP', 'gbp': 'GBP', 'british pound': 'GBP', 'pounds': 'GBP',
                 'yen': 'JPY', 'jpy': 'JPY',
                 'cad': 'CAD', 'canadian dollar': 'CAD',
             }
@@ -118,13 +140,14 @@ SQL Query:"""
             from_curr = None
             to_curr = None
             
-            to_pattern = r'\b(?:from\s+)?(\w+)\s+to\s+(\w+)\b'
+            to_pattern = r'(?:from\s+)?(\w+)\s+to\s+(\w+)(?:\s+exchange|\s+rate)?'
             match = re.search(to_pattern, question_lower)
             if match:
                 from_str = match.group(1)
                 to_str = match.group(2)
                 from_curr = currency_mapping.get(from_str, from_str.upper())
                 to_curr = currency_mapping.get(to_str, to_str.upper())
+            
             
             amount_pattern = r'\b(\d+(?:\.\d+)?)\s*(?:us\s+)?(?:dollar|usd|euro|eur|pound|gbp)'
             amount_match = re.search(amount_pattern, question_lower)
@@ -135,17 +158,9 @@ SQL Query:"""
                 result['params'] = {
                     'from_currency': from_curr,
                     'to_currency': to_curr,
-                    'amount': amount
+                    'amount': amount,
+                    'date': date_value
                 }
-        
-        elif 'latitude' in question_lower and 'longitude' in question_lower:
-            
-            place_pattern = r'(?:of|for)\s+([A-Z][a-zA-Z\s]+?)(?:\?|$)'
-            match = re.search(place_pattern, question)
-            if match:
-                place_name = match.group(1).strip()
-                result['type'] = 'location'
-                result['params'] = {'place_name': place_name}
         
         return result
     

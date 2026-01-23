@@ -37,7 +37,7 @@ def run_tests():
                 "question": t["question"],
                 "llm": "gemini-2.5-flash"
             },
-            timeout=300
+            timeout=120  # Increased timeout for rate limiting
         )
 
         if r.status_code != 200:

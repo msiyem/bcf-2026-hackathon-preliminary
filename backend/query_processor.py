@@ -64,18 +64,19 @@ class QueryProcessor:
             raise Exception(f"Database query failed: {str(e)}")
     
     def process_external_question(self, question, llm_name):
-    
+        
         api_info = self.llm_service.extract_external_api_params(question)
         
         if api_info['type'] == 'currency_conversion':
             params = api_info['params']
+            date = params.get('date')
             
             if params.get('amount'):
-                
                 converted = ExternalAPIs.convert_amount(
                     params['amount'],
                     params['from_currency'],
-                    params['to_currency']
+                    params['to_currency'],
+                    date
                 )
                 column_name = f"amount_{params['to_currency'].lower()}"
                 return {
@@ -90,10 +91,10 @@ class QueryProcessor:
                     }
                 }
             else:
-                
                 rate = ExternalAPIs.get_conversion_rate(
                     params['from_currency'],
-                    params['to_currency']
+                    params['to_currency'],
+                    date
                 )
                 return {
                     'question': question,
@@ -108,27 +109,59 @@ class QueryProcessor:
                 }
         
         elif api_info['type'] == 'location':
-            location = ExternalAPIs.get_location(api_info['params']['place_name'])
+            params = api_info['params']
+            location = ExternalAPIs.get_location(params['place_name'])
             if location:
-                return {
-                    'question': question,
-                    'llm': llm_name,
-                    'result_type': 'record',
-                    'columns': ['lat', 'lon'],
-                    'rows': [[location['lat'], location['lon']]],
-                    'meta': {
-                        'row_count': 1,
-                        'source': 'external'
+                # latitude
+                if params.get('return_lat_only'):
+                    return {
+                        'question': question,
+                        'llm': llm_name,
+                        'result_type': 'scalar',
+                        'columns': ['latitude'],
+                        'rows': [[location['lat']]],
+                        'meta': {
+                            'row_count': 1,
+                            'source': 'external'
+                        }
                     }
-                }
+                # longitude
+                elif params.get('return_lon_only'):
+                    return {
+                        'question': question,
+                        'llm': llm_name,
+                        'result_type': 'scalar',
+                        'columns': ['longitude'],
+                        'rows': [[location['lon']]],
+                        'meta': {
+                            'row_count': 1,
+                            'source': 'external'
+                        }
+                    }
+                # both
+                else:
+                    return {
+                        'question': question,
+                        'llm': llm_name,
+                        'result_type': 'record',
+                        'columns': ['lat', 'lon'],
+                        'rows': [[location['lat'], location['lon']]],
+                        'meta': {
+                            'row_count': 1,
+                            'source': 'external'
+                        }
+                    }
         
         raise Exception("Could not process external API question")
     
     def process_mixed_question(self, question, llm_name):
+        api_info = self.llm_service.extract_external_api_params(question)
+        date = api_info['params'].get('date') if api_info['params'] else None
+        
         analysis = self.llm_service.analyze_question_with_llm(question, llm_name)
         
         if not analysis:
-            return self._handle_mixed_fallback(question, llm_name)
+            return self._handle_mixed_fallback(question, llm_name, date)
         
         db_question = analysis.get('db_question', question)
         schema_info = db.format_schema_for_llm()
@@ -139,10 +172,10 @@ class QueryProcessor:
         result = db.execute_query(sql)
         
         if analysis.get('needs_currency_conversion'):
-            from_curr = analysis.get('from_currency', 'USD')
-            to_curr = analysis.get('to_currency', 'EUR')
+            from_curr = analysis.get('from_currency', 'EUR')
+            to_curr = analysis.get('to_currency', 'USD')
             
-            rate = ExternalAPIs.get_conversion_rate(from_curr, to_curr)
+            rate = ExternalAPIs.get_conversion_rate(from_curr, to_curr, date)
             
             converted_rows = []
             for row in result['rows']:
@@ -156,8 +189,8 @@ class QueryProcessor:
             
             converted_columns = []
             for col in result['columns']:
-                if 'paid' in col.lower() or 'amount' in col.lower() or 'cost' in col.lower() or 'revenue' in col.lower():
-                    converted_columns.append(col.replace('_usd', '').replace('_paid', '') + f'_{to_curr.lower()}')
+                if 'paid' in col.lower() or 'amount' in col.lower() or 'cost' in col.lower() or 'revenue' in col.lower() or 'balance' in col.lower() or 'salary' in col.lower() or 'pay' in col.lower():
+                    converted_columns.append(col.replace('_eur', '').replace('_paid', '').replace('_usd', '') + f'_{to_curr.lower()}')
                 else:
                     converted_columns.append(col)
             
@@ -191,16 +224,20 @@ class QueryProcessor:
             }
         }
     
-    def _handle_mixed_fallback(self, question, llm_name):
+    def _handle_mixed_fallback(self, question, llm_name, date=None):
         question_lower = question.lower()
         
-        to_currency = 'EUR'
-        if 'euro' in question_lower or 'eur' in question_lower:
-            to_currency = 'EUR'
-        elif 'pound' in question_lower or 'gbp' in question_lower:
+        to_currency = 'USD'
+        from_currency = 'EUR'
+        
+        if 'pound' in question_lower or 'gbp' in question_lower:
             to_currency = 'GBP'
         elif 'yen' in question_lower or 'jpy' in question_lower:
             to_currency = 'JPY'
+        elif 'usd' in question_lower or 'dollar' in question_lower:
+            to_currency = 'USD'
+        elif 'euro' in question_lower or 'eur' in question_lower:
+            to_currency = 'EUR'
         
         schema_info = db.format_schema_for_llm()
         sql = self.llm_service.generate_sql(question, schema_info, llm_name)
@@ -208,7 +245,7 @@ class QueryProcessor:
         print(f"Generated SQL (fallback): {sql}")
         
         result = db.execute_query(sql)
-        rate = ExternalAPIs.get_conversion_rate('USD', to_currency)
+        rate = ExternalAPIs.get_conversion_rate(from_currency, to_currency, date)
         
         converted_rows = []
         for row in result['rows']:
