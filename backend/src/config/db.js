@@ -1,5 +1,4 @@
 const { Pool } = require('pg');
-import {dotenv} from ".dotenv"
 
 const pool = new Pool({
   host: process.env.DB_HOST,     
